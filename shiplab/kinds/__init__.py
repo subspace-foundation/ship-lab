@@ -6,7 +6,11 @@
     def check(body: dict) -> None:     # optional: runs before the job is queued; raise Refused(400, ...)
         ...
 
-    MAX_BODY = 28 * 1024 * 1024        # optional: the most bytes its request may have (default 3 MB)
+    MAX_BODY = 28 * 1024 * 1024        # optional: the most bytes its request may have (default 3 MB);
+                                       # above 3 MB, the request names its kind: POST /jobs?kind=...
+
+    def startup() -> None:             # optional: runs once when the worker starts, before any job
+        ...
 
     def run(body: dict, ctx) -> dict:  # runs on a worker thread; ctx is jobs.Context
         ...                            # the answer; "batch" and "ready" in it are reported beside it
@@ -34,6 +38,7 @@ class Kind:
     run: Callable
     check: Callable | None = None
     max_body: int = MAX_BODY
+    startup: Callable | None = None
 
 
 def load() -> dict[str, Kind]:
@@ -51,5 +56,5 @@ def load() -> dict[str, Kind]:
         max_body = getattr(module, "MAX_BODY", MAX_BODY)
         if not isinstance(max_body, int) or max_body <= 0:
             raise RuntimeError(f"shiplab.kinds.{info.name}: MAX_BODY is a number of bytes")
-        kinds[name] = Kind(name, module.run, getattr(module, "check", None), max_body)
+        kinds[name] = Kind(name, module.run, getattr(module, "check", None), max_body, getattr(module, "startup", None))
     return kinds

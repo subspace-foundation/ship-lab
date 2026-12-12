@@ -62,6 +62,23 @@ calls and the one-render-at-a-time lock are held in the process, and only the le
 
 Point the site service at `http://127.0.0.1:8790`.
 
+### The network
+
+The worker answers on loopback only and should be reachable from nothing else: keep the port closed in
+the firewall, and let only the site service on the same machine call it.
+
+A render needs no network at all, and Blender runs the kit's script on a model someone uploaded, so the
+sample unit allows only loopback (`IPAddressDeny=any`, `IPAddressAllow=localhost`). Blender and anything
+it starts are in the service, so they get no network either. Paid kinds call PixelLab and Tripo over
+HTTPS. On a worker with a provider key set, remove those two lines, or run a second, render-only worker
+with them and its own state folder.
+
+### Render folders
+
+Each render works in its own folder under `render/` in the state folder (`/var/lib/shiplab/render`), and
+removes it when done. A worker killed mid-render leaves its folder behind. The next start removes every
+`render-*` folder there, before the worker takes requests.
+
 ## 5. Updating
 
 ```sh

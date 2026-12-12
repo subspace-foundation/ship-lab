@@ -14,6 +14,7 @@ SHA-256.
 """
 
 import base64
+import contextlib
 import json
 import logging
 import os
@@ -28,6 +29,7 @@ from pathlib import Path
 
 from .env import scrubbed_env
 from .errors import Refused
+from .paid import state_dir
 
 log = logging.getLogger("shiplab.render")
 
@@ -51,6 +53,30 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 OPTIONS = ("front", "nose", "up", "tilt", "camera", "palette", "outline", "tints", "roll")
 
 _one = threading.Lock()
+
+
+def work_dir(env=None) -> str:
+    """The folder each render's own folder is made in: `render` in the state folder (SHIPLAB_STATE_DIR)."""
+    return os.path.join(state_dir(os.environ if env is None else env), "render")
+
+
+def sweep(root: str | None = None) -> int:
+    """Removes the render folders a worker that was killed mid-render left behind; how many. Run at startup,
+    before any render: only `render-*` folders go, anything else in the folder stays."""
+    root = root or work_dir()
+    try:
+        names = os.listdir(root)
+    except FileNotFoundError:
+        return 0
+    gone = 0
+    for name in names:
+        path = os.path.join(root, name)
+        if name.startswith("render-") and os.path.isdir(path) and not os.path.islink(path):
+            shutil.rmtree(path, ignore_errors=True)
+            gone += 1
+    if gone:
+        log.info("removed %d render folder(s) left by an earlier run", gone)
+    return gone
 
 
 def blender_path(env=None) -> str | None:
@@ -254,6 +280,8 @@ def render(body: dict, blender: str | None = None, timeout: float | None = None,
     if exe is None:
         raise Refused(503, "Rendering 3D models is not set up on this server.")
     with _one:
+        work_root = work_root or work_dir()
+        os.makedirs(work_root, mode=0o700, exist_ok=True)
         workdir = tempfile.mkdtemp(prefix="render-", dir=work_root)
         try:
             model_path = os.path.join(workdir, f"model.{fmt}")
@@ -272,10 +300,15 @@ def render(body: dict, blender: str | None = None, timeout: float | None = None,
             )  # fmt: skip
             try:
                 _, stderr = proc.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
+            except BaseException as exc:
+                # Out of time, or anything else while waiting (even an interrupt): Blender and all it
+                # started go, and are reaped, before the folder is removed.
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(proc.pid, signal.SIGKILL)
                 proc.communicate()
-                raise Refused(504, f"Rendering took longer than {int(timeout)} s. Try a simpler model.") from None
+                if isinstance(exc, subprocess.TimeoutExpired):
+                    raise Refused(504, f"Rendering took longer than {int(timeout)} s. Try a simpler model.") from None
+                raise
             if proc.returncode != 0:
                 message = _kit_message(stderr, workdir)
                 log.warning("render failed (exit %s): %s", proc.returncode, message or "no message")

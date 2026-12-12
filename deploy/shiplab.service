@@ -16,7 +16,8 @@ ExecStart=/usr/bin/python3 -m shiplab --host 127.0.0.1 --port 8790
 # SHIPLAB_DAILY_CAP_USD, SHIPLAB_MONTHLY_CAP_USD (and SHIPLAB_TRIPO_DAILY_CAP).
 EnvironmentFile=-/etc/shiplab/env
 Environment=SHIPLAB_BLENDER=/opt/blender/blender-5.3.0-linux-x64/blender
-# The paid ledger lives here (SHIPLAB_STATE_DIR defaults to it). One worker per state folder.
+# The paid ledger lives here (SHIPLAB_STATE_DIR defaults to it), and each render's folder in its render/
+# folder, which the worker empties at startup. One worker per state folder.
 StateDirectory=shiplab
 StateDirectoryMode=0700
 Restart=on-failure
@@ -41,6 +42,11 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# No network but loopback: a render needs none, and Blender runs the kit on models from outside. Paid
+# kinds (PixelLab, Tripo) reach their providers over HTTPS: on a worker with a key set, remove these two
+# lines (see RUNBOOK.md, "The network").
+IPAddressDeny=any
+IPAddressAllow=localhost
 SystemCallArchitectures=native
 UMask=0077
 

@@ -1,9 +1,20 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Tests make no network requests: every socket connection off this machine is refused here, before any
-test module is imported. A fake provider on the loopback interface stands in for the paid services."""
+test module is imported. A fake provider on the loopback interface stands in for the paid services.
 
+Nor do they write in the checkout: the worker's state folder (render folders, ledgers made without a path)
+is a temporary folder for the whole run."""
+
+import atexit
 import ipaddress
+import os
+import shutil
 import socket
+import tempfile
+
+_state = tempfile.mkdtemp(prefix="shiplab-tests-")
+os.environ["SHIPLAB_STATE_DIR"] = _state
+atexit.register(shutil.rmtree, _state, True)
 
 _connect = socket.socket.connect
 _connect_ex = socket.socket.connect_ex

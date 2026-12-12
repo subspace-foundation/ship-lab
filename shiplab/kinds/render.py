@@ -20,6 +20,10 @@ KIND = "render"
 MAX_BODY = (render.MAX_MODEL + 2) // 3 * 4 + 64 * 1024  # the model as base64, and the options
 
 
+def startup() -> None:
+    render.sweep()
+
+
 def check(body: dict) -> None:
     render.model_from(body)
     render.kit_args(body)

@@ -4,7 +4,8 @@ These files are copied unchanged from `tools/ship-kit` in `subspace-foundation/o
 `f306325f6484dbb90cb8b92cb58f30ea3fcdd498`. The worker's `render` kind runs `shipkit.py` in Blender to
 turn a 3D model into a ship sheet (and a roll sheet); `shipkit.py` imports `shipsheet.py` from this folder.
 `examples/test-fighter.glb` is the kit's own test fighter (it builds it with `--make-test-ship`), which the
-render tests draw. The kit's prompt and provider files are not vendored: the worker never passes `--prompt` or `--pack`, the
+render tests draw. Its licence is CC0: the kit's README (`tools/ship-kit/README.md`, "Files") says it is
+"free to use (CC0)". The kit's prompt and provider files are not vendored: the worker never passes `--prompt` or `--pack`, the
 only paths that import them.
 
 ## Licence
