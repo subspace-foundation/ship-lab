@@ -1,2 +1,109 @@
 # ship-lab
-Ship Lab worker: ship and graphics generation service for the SubSpace Foundation Creator Suite
+
+Ship Lab worker: ship and graphics generation for the SubSpace Foundation Creator Suite.
+
+It is a small HTTP service on the loopback interface. The site service is its only client: the site
+checks who is asking and how much they may ask for, and this worker makes the pictures. It is the only
+place that holds the paid providers' keys and runs Blender.
+
+This repository has the worker's core: the job API, the paid-call ledger and caps, and a fake provider
+for tests. The generators are added one kind at a time (see [Job kinds](#job-kinds)).
+
+Python 3.12 or newer, standard library only. Licence: GPL-2.0 (it will vendor oss-client's GPL ship kit).
+
+## Running it locally
+
+```sh
+python3 -m shiplab                 # listens on 127.0.0.1:8790
+python3 -m shiplab --port 9000
+```
+
+It listens on a loopback address only (`127.0.0.1` or `::1`) and refuses any other `--host`. With no
+keys or caps set, every paid kind is refused and the free kinds still work.
+
+Tests make no network requests. The test package refuses any connection off this machine, and CI also
+runs them in a network namespace with only the loopback interface:
+
+```sh
+env -i PATH=/usr/bin:/bin HOME="$HOME" python3 -m unittest discover -s tests -t .
+ruff check . && ruff format --check .
+```
+
+## API
+
+Every answer is JSON with `ok`. A refusal also carries `message`, written for the person asking.
+
+| Request | Answer |
+|---|---|
+| `POST /jobs` `{"kind": ..., ...}` | `202 {"ok": true, "id"}` |
+| `GET /jobs/{id}` | `200 {"ok": true, "id", "kind", "state", "result"?, "message"?, "status"?, "batch"?, "ready"?}` |
+| `GET /health` | `200 {"ok": true, "kinds": [...], "providers": {"pixellab", "tripo", "blender": bool}}` |
+
+- **`POST /jobs`** queues a job. It answers at once:
+  - `400` for a bad request;
+  - `413` for a body over 3 MB;
+  - `501` for a kind this worker doesn't make;
+  - `503` when it's busy.
+  A description (`prompt`) is checked here for every kind: at most 500 characters, plain text.
+- **`GET /jobs/{id}`** gives the job's `state`:
+  - `queued`, then `running`;
+  - `done`, with `result`;
+  - or `failed`, with `message` and `status` (the HTTP status it would have answered: `429` for a cap or
+    the pacing, `503` when paid drawing isn't set up, `502` when the provider failed).
+
+  `batch`, when present, can be sent back in a later job to continue a run of tries. Doing that is free.
+  `ready` says whether the next try is instant. A finished job is kept for 30 minutes, then answers `404`.
+- **`GET /health`** lists the kinds this worker makes, and which paid providers are set up (a key and both
+  caps). `blender` says whether `SHIPLAB_BLENDER` names a program it can run.
+
+## Job kinds
+
+Each kind is one module in `shiplab/kinds/` with `KIND`, `run(body, ctx)` and an optional
+`check(body)`. A new kind is a new file. These are planned, one per route of the ship service this
+worker is ported from:
+
+| Kind | What it makes | Paid |
+|---|---|---|
+| `render` | a ship sheet and roll sheet from an uploaded 3D model (Blender) | no |
+| `ship` | a ship: random or from a prompt, creative, Try again from a `batch` | prompt: PixelLab |
+| `front` | a ship sheet with another frame as its front | no |
+| `graphic` | a stock graphic: recolor, new, picture, prompt, restyle | prompt and restyle: PixelLab |
+| `turn` | a sheet turned or relit | no |
+| `part` | one part of a HUD icon, drawn to size | PixelLab |
+| `tripo` | a 3D ship from a prompt, rendered by Blender | Tripo (a re-render is free) |
+
+## Paid calls
+
+Paid generation is for the zone's admins. They publish what they keep to the Foundry themselves. The
+site service decides who may ask. The worker's own rules are a backstop, so a mistake upstream can't
+spend past the caps:
+
+- A provider is **off** unless its key, `SHIPLAB_DAILY_CAP_USD` and `SHIPLAB_MONTHLY_CAP_USD` are all set.
+- **Ledger first.** Before every paid call, one JSON line (provider, endpoint, estimated USD, job id, UTC
+  time) is appended to `paid-ledger.jsonl` and fsynced. If it can't be written, no call is made. Rows are
+  never removed, so a call that fails still counts.
+- **Caps.** Today's and this month's estimated spend (UTC), with this call, must stay within the caps.
+  Tripo models also have a daily count of their own.
+- **Pacing.** One paid call at a time, and 15 seconds from the end of one to the start of the next. A call
+  that would break either is refused (`429`), not queued.
+- The estimated cost of each endpoint is a table in `shiplab/paid.py`. An endpoint missing from it is
+  never called.
+
+## Environment
+
+Names only; set them in the service's environment (a systemd `EnvironmentFile`, say), never in this
+repository.
+
+| Variable | Meaning |
+|---|---|
+| `SHIPLAB_PIXELLAB_KEY` | PixelLab API key |
+| `SHIPLAB_TRIPO_KEY` | Tripo API key |
+| `SHIPLAB_DAILY_CAP_USD` | estimated spend allowed per UTC day, all providers |
+| `SHIPLAB_MONTHLY_CAP_USD` | estimated spend allowed per UTC month |
+| `SHIPLAB_TRIPO_DAILY_CAP` | Tripo models per UTC day (default 5) |
+| `SHIPLAB_STATE_DIR` | where the ledger lives (default systemd's `STATE_DIRECTORY`, else `./state`) |
+| `SHIPLAB_BLENDER` | the Blender program the render kinds run |
+
+The keys are read from the environment only. They are never logged and never returned.
+`shiplab.env.scrubbed_env()` gives a child process (Blender) an environment without any
+`SHIPLAB_*KEY`, nor anything else named like a secret.

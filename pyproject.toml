@@ -1,0 +1,18 @@
+[project]
+name = "shiplab"
+version = "0.1.0"
+description = "Ship Lab worker: ship and graphics generation for the SubSpace Foundation Creator Suite"
+license = { text = "GPL-2.0-only" }
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S"]
+ignore = ["S101", "N818"]  # Refused keeps the name the Dare service gave it
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
