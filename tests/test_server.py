@@ -125,6 +125,9 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.jobs._jobs, {}, "no job was started")
         self.assertEqual(self.ask("GET", "/health", headers={"Host": f"localhost:{port}"})[0], 200)
         self.assertEqual(self.ask("GET", "/health", headers={"Host": f"LOCALHOST:{port}"})[0], 200)
+        self.assertEqual(self.ask("GET", "/health", headers={"Host": f"[::1]:{port}"})[0], 200)
+        self.assertEqual(self.ask("GET", "/health", headers={"Host": f"127.0.0.1:{port}"})[0], 200)
+        self.assertEqual(self.ask("GET", "/health", headers={"Host": "[::1]"})[0], 403)
 
     def test_a_missing_host_is_403(self):
         self.start(env())
@@ -140,6 +143,31 @@ class ServerTest(unittest.TestCase):
             while s.recv(1024):
                 pass
             self.assertLess(time.monotonic() - started, 3, "closed after the read timeout")
+
+    def test_a_client_that_sends_a_byte_at_a_time_is_dropped(self):
+        self.start(env())  # read_timeout 0.3 s: the whole request must arrive in that time
+        request = b"POST /jobs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\n" + b"x" * 100
+        with socket.create_connection(self.server.server_address, timeout=5) as s:
+            started = time.monotonic()
+            closed = False
+            for byte in request:
+                try:
+                    s.sendall(bytes([byte]))
+                except OSError:
+                    closed = True
+                    break
+                time.sleep(0.05)  # each byte well inside the per-read timeout
+                if time.monotonic() - started > 3:
+                    break
+            if not closed:
+                s.settimeout(2)
+                try:
+                    closed = s.recv(1024) == b""
+                except OSError:
+                    closed = True
+            self.assertTrue(closed, "the connection was closed")
+            self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(self.jobs._jobs, {})
 
     def test_listens_on_loopback_only(self):
         for host in ["0.0.0.0", "::", "192.0.2.1", "example.com"]:

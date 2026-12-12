@@ -90,14 +90,22 @@ class Jobs:
         for job_id in [j.id for j in self._jobs.values() if j.finished is not None and now - j.finished >= self._ttl]:
             del self._jobs[job_id]
 
-    def start(self, body: dict) -> str:
-        """Queue a job for `body`; its id. Raises Refused for a request that can't be queued."""
+    @property
+    def max_body(self) -> int:
+        """The most bytes any request may have: the largest of the kinds' limits."""
+        return max([limits.MAX_BODY, *(kind.max_body for kind in self.kinds.values())])
+
+    def start(self, body: dict, size: int | None = None) -> str:
+        """Queue a job for `body` (`size` bytes long, when known); its id. Raises Refused for a request that
+        can't be queued."""
         kind_name = body.get("kind")
         if not isinstance(kind_name, str) or not NAME.match(kind_name):
             raise Refused(400, "Say which kind of job this is.")
         kind = self.kinds.get(kind_name)
         if kind is None:
             raise Refused(501, f"This worker doesn't make {kind_name!r} jobs.")
+        if size is not None and size > kind.max_body:
+            raise Refused(413, "Request too large.")
         problem = limits.prompt_problem(body.get("prompt"))
         if problem:
             raise Refused(400, problem)

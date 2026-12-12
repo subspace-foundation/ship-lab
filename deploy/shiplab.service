@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# A sample systemd unit for the Ship Lab worker. Copy it to /etc/systemd/system/shiplab.service and adjust
+# the paths. See RUNBOOK.md.
+[Unit]
+Description=Ship Lab worker (loopback HTTP API)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=shiplab
+Group=shiplab
+WorkingDirectory=/opt/ship-lab
+ExecStart=/usr/bin/python3 -m shiplab --host 127.0.0.1 --port 8790
+# Keys and caps, mode 0600, owned by root: SHIPLAB_PIXELLAB_KEY, SHIPLAB_TRIPO_KEY,
+# SHIPLAB_DAILY_CAP_USD, SHIPLAB_MONTHLY_CAP_USD (and SHIPLAB_TRIPO_DAILY_CAP).
+EnvironmentFile=-/etc/shiplab/env
+Environment=SHIPLAB_BLENDER=/opt/blender/blender-5.3.0-linux-x64/blender
+# The paid ledger lives here (SHIPLAB_STATE_DIR defaults to it). One worker per state folder.
+StateDirectory=shiplab
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=5
+
+# Blender renders models from outside: keep the whole service small and shut in.
+MemoryMax=4G
+TasksMax=256
+LimitNOFILE=1024
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
