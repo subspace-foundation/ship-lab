@@ -5,6 +5,7 @@ on:
     # and the required `ci` check is per commit, so a push run satisfies it.
     branches: [main, "t/**"]
   pull_request:
+  # The merge queue runs the checks again on the queued merge, and waits for them there.
   merge_group:
 
 permissions:

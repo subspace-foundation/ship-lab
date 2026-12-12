@@ -3,6 +3,7 @@ on:
   push:
     branches: [main, "t/**"]
   pull_request:
+  # The merge queue runs the checks again on the queued merge, and waits for them there.
   merge_group:
 
 permissions:

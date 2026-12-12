@@ -20,8 +20,8 @@ python3 -m shiplab --port 9000
 
 It listens on a loopback address only (`127.0.0.1` or `::1`) and refuses any other `--host`. It answers
 `403` to a request whose `Host` isn't `127.0.0.1`, `localhost` or `[::1]` with its port, and to any request
-with an `Origin` header, so a web page in a browser on the same machine can't start jobs. A request must
-arrive within 30 seconds. With no
+with an `Origin` header, so a web page in a browser on the same machine can't start jobs. A whole request,
+headers and body, must arrive within 30 seconds, however slowly it comes. With no
 keys or caps set, every paid kind is refused and the free kinds still work.
 
 Tests make no network requests. The test package refuses any connection off this machine, and CI also

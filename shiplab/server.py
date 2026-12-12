@@ -10,11 +10,14 @@ GET  /health      -> 200 {"ok": true, "kinds": [...], "providers": {"pixellab", 
 """
 
 import argparse
+import contextlib
 import ipaddress
 import json
 import logging
 import os
 import re
+import socket
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import kinds as kind_modules
@@ -47,7 +50,26 @@ def health(jobs: Jobs) -> dict:
 class Handler(BaseHTTPRequestHandler):
     server_version = "shiplab"
     jobs: Jobs  # set on the subclass make_server builds
-    timeout = READ_TIMEOUT  # StreamRequestHandler puts it on the socket: a client that stops sending is dropped
+    # The whole request (its headers and body) must arrive within `timeout` seconds. StreamRequestHandler
+    # also puts it on the socket, which drops a client that stops sending; the deadline in setup() drops
+    # one that keeps sending a byte at a time. One request per connection (HTTP/1.0).
+    timeout = READ_TIMEOUT
+
+    def setup(self) -> None:
+        super().setup()
+        self._read = threading.Event()
+        self._deadline = threading.Timer(self.timeout, self._too_slow)
+        self._deadline.daemon = True
+        self._deadline.start()
+
+    def _too_slow(self) -> None:
+        if not self._read.is_set():
+            with contextlib.suppress(OSError):
+                self.connection.shutdown(socket.SHUT_RDWR)
+
+    def finish(self) -> None:
+        self._deadline.cancel()
+        super().finish()
 
     def _allowed(self) -> bool:
         """Only the site service, on this machine, by address. A browser on this machine (or a page that
@@ -61,6 +83,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _reply(self, status: int, payload: dict) -> None:
+        self._read.set()  # answering: nothing more is read
         data = json.dumps(payload).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -73,6 +96,7 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(404, {"ok": False, "message": message})
 
     def do_GET(self) -> None:  # noqa: N802
+        self._read.set()
         if not self._allowed():
             return
         if self.path == "/health":
@@ -106,7 +130,11 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(413, {"ok": False, "message": "Request too large."})
             return
         try:
-            body = json.loads(self.rfile.read(length) or b"null")
+            raw = self.rfile.read(length)
+            self._read.set()
+            if len(raw) != length:
+                return  # the deadline cut it short: nothing to answer
+            body = json.loads(raw or b"null")
             if not isinstance(body, dict):
                 raise ValueError
         except ValueError:
@@ -141,8 +169,6 @@ def make_server(
     handler = type("BoundHandler", (Handler,), {"jobs": jobs, "timeout": read_timeout})
     server_class = ThreadingHTTPServer
     if ":" in host:
-        import socket
-
         server_class = type("V6Server", (ThreadingHTTPServer,), {"address_family": socket.AF_INET6})
     server = server_class((host, port), handler)
     server.daemon_threads = True
