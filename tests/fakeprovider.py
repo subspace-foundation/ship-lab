@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """A fake paid provider on the loopback interface, and a probe kind that makes one paid call to it."""
 
 import json

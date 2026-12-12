@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Tests make no network requests: every socket connection off this machine is refused here, before any
 test module is imported. A fake provider on the loopback interface stands in for the paid services."""
 

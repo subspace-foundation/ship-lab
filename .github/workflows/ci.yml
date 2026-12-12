@@ -5,6 +5,7 @@ on:
     # and the required `ci` check is per commit, so a push run satisfies it.
     branches: [main, "t/**"]
   pull_request:
+  merge_group:
 
 permissions:
   contents: read

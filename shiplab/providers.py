@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Plain HTTPS requests to the paid providers. Only ever called inside paid.Gate.call.
 
 BASE_URLS is fixed here. Tests point it at a fake provider on the loopback interface; there is no

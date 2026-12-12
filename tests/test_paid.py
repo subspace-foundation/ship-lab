@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 import datetime
 import json
 import os
@@ -186,6 +187,33 @@ class PaidTest(unittest.TestCase):
         view, fake = self.run_probe(self.gate())
         self.assertEqual(view["status"], 429)
         self.assertEqual(fake.requests, [])
+
+    def test_a_torn_tail_is_ended_before_the_next_row(self):
+        # Four Tripo models today, then a crash mid-write: the fifth must still be counted as one.
+        self.write_ledger([row("tripo", "text-to-model", 0.20) for _ in range(4)])
+        with open(self.ledger, "a") as f:
+            f.write('{"provider": "tripo", "endp')
+        gate = self.gate(env(SHIPLAB_DAILY_CAP_USD="10"))
+        with gate.call("tripo", "text-to-model", "fifth"):
+            pass
+        with open(self.ledger) as f:
+            lines = f.read().splitlines()
+        self.assertEqual(len(lines), 6)
+        self.assertEqual(json.loads(lines[-1])["job"], "fifth")
+        self.assertEqual(gate.spent()["tripo_today"], 5)
+        self.clock.t += 100
+        with self.assertRaises(Refused) as caught:
+            with gate.call("tripo", "text-to-model", "sixth"):
+                pass
+        self.assertIn("3D", str(caught.exception))
+
+    def test_a_whole_ledger_gets_no_blank_lines(self):
+        gate = self.gate(gap=0)
+        for job in "ab":
+            with gate.call("pixellab", "edit-image", job):
+                pass
+        with open(self.ledger) as f:
+            self.assertEqual(f.read().count("\n\n"), 0)
 
     def test_refuses_when_the_ledger_is_unwritable(self):
         gate = self.gate()

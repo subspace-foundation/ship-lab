@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Jobs: a request is queued, run on a worker thread, and its answer kept for RESULT_TTL.
 
     queued -> running -> done (result) | failed (message, status)

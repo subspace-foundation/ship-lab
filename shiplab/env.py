@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """The worker's environment, and the scrubbed one its child processes get."""
 
 import os

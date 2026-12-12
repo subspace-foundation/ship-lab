@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """The job kinds. Each kind is one module in this package, so a new kind is a new file:
 
     KIND = "render"                    # the "kind" a POST /jobs body names
