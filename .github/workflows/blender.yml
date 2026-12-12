@@ -1,0 +1,42 @@
+name: Blender
+on:
+  push:
+    branches: [main, "t/**"]
+  pull_request:
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  # The render kind with real Blender: the pinned release (checked by SHA-256, its download cached),
+  # drawing the ship kit's test fighter through the job API.
+  blender:
+    name: blender
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Blender's libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libxi6 libxxf86vm1 libxfixes3 libxrender1 \
+            libgl1 libegl1 libxkbcommon0 libsm6 libice6 libx11-6 libxext6
+      - uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: blender-${{ hashFiles('deploy/install-blender.sh') }}
+      - name: Install the pinned Blender
+        run: echo "SHIPLAB_BLENDER=$(deploy/install-blender.sh "$HOME/blender" | tail -n 1)" >> "$GITHUB_ENV"
+      # As the unit tests: an empty environment and no network but loopback. Here a missing Blender fails.
+      - name: Render tests (env -i, no network)
+        run: |
+          sudo unshare --net -- sh -c '
+            ip link set lo up &&
+            exec setpriv --reuid="$1" --regid="$2" --init-groups -- \
+              env -i PATH=/usr/bin:/bin HOME="$3" SHIPLAB_BLENDER="$5" SHIPLAB_REQUIRE_BLENDER=1 \
+              "$4" -m unittest tests.test_render_blender -v
+          ' sh "$(id -u)" "$(id -g)" "$HOME" "$(command -v python)" "$SHIPLAB_BLENDER"

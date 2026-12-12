@@ -18,7 +18,6 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import kinds as kind_modules
-from . import limits
 from .errors import Refused
 from .jobs import Jobs
 from .paid import Gate
@@ -102,7 +101,7 @@ class Handler(BaseHTTPRequestHandler):
         if length < 0:
             self._reply(411, {"ok": False, "message": "Send the request's length."})
             return
-        if length > limits.MAX_BODY:
+        if length > self.jobs.max_body:
             self.close_connection = True
             self._reply(413, {"ok": False, "message": "Request too large."})
             return
@@ -114,7 +113,7 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(400, {"ok": False, "message": "Send a JSON object."})
             return
         try:
-            job_id = self.jobs.start(body)
+            job_id = self.jobs.start(body, size=length)
         except Refused as exc:
             payload = {"ok": False, "message": str(exc)}
             if exc.batch:

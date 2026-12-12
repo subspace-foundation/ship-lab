@@ -6,6 +6,8 @@
     def check(body: dict) -> None:     # optional: runs before the job is queued; raise Refused(400, ...)
         ...
 
+    MAX_BODY = 28 * 1024 * 1024        # optional: the most bytes its request may have (default 3 MB)
+
     def run(body: dict, ctx) -> dict:  # runs on a worker thread; ctx is jobs.Context
         ...                            # the answer; "batch" and "ready" in it are reported beside it
 
@@ -20,6 +22,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..limits import MAX_BODY
+
 PLANNED = ("render", "ship", "front", "graphic", "turn", "part", "tripo")
 NAME = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 
@@ -29,6 +33,7 @@ class Kind:
     name: str
     run: Callable
     check: Callable | None = None
+    max_body: int = MAX_BODY
 
 
 def load() -> dict[str, Kind]:
@@ -43,5 +48,8 @@ def load() -> dict[str, Kind]:
             raise RuntimeError(f"shiplab.kinds.{info.name} needs a KIND name and a run function")
         if name in kinds:
             raise RuntimeError(f"two modules say they are the {name!r} kind")
-        kinds[name] = Kind(name, module.run, getattr(module, "check", None))
+        max_body = getattr(module, "MAX_BODY", MAX_BODY)
+        if not isinstance(max_body, int) or max_body <= 0:
+            raise RuntimeError(f"shiplab.kinds.{info.name}: MAX_BODY is a number of bytes")
+        kinds[name] = Kind(name, module.run, getattr(module, "check", None), max_body)
     return kinds
