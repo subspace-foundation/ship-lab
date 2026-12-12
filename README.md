@@ -18,7 +18,10 @@ python3 -m shiplab                 # listens on 127.0.0.1:8790
 python3 -m shiplab --port 9000
 ```
 
-It listens on a loopback address only (`127.0.0.1` or `::1`) and refuses any other `--host`. With no
+It listens on a loopback address only (`127.0.0.1` or `::1`) and refuses any other `--host`. It answers
+`403` to a request whose `Host` isn't `127.0.0.1`, `localhost` or `[::1]` with its port, and to any request
+with an `Origin` header, so a web page in a browser on the same machine can't start jobs. A request must
+arrive within 30 seconds. With no
 keys or caps set, every paid kind is refused and the free kinds still work.
 
 Tests make no network requests. The test package refuses any connection off this machine, and CI also
@@ -86,6 +89,8 @@ spend past the caps:
   Tripo models also have a daily count of their own.
 - **Pacing.** One paid call at a time, and 15 seconds from the end of one to the start of the next. A call
   that would break either is refused (`429`), not queued.
+- **One process per state folder.** The one-call-at-a-time lock and the gap live in the process; only the
+  ledger is shared. Two workers on one state folder would each keep their own pacing.
 - The estimated cost of each endpoint is a table in `shiplab/paid.py`. An endpoint missing from it is
   never called.
 

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """Limits every request and result shares (from the Dare ship service this worker is ported from)."""
 
 MAX_BODY = 3 * 1024 * 1024  # a sheet, a reference and an uploaded picture, as base64

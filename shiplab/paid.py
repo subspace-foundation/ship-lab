@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """The paid path: every call to a paid provider goes through Gate.call.
 
 - **Off unless set up.** A provider's calls are refused (503) unless its key, SHIPLAB_DAILY_CAP_USD and
@@ -153,8 +154,11 @@ class Gate:
         os.makedirs(folder, exist_ok=True)
         new = not os.path.exists(self.ledger_path)
         line = json.dumps(row, separators=(",", ":")) + "\n"
-        fd = os.open(self.ledger_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        fd = os.open(self.ledger_path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
         try:
+            # A row torn by a crash has no newline: end it first, so this row stays a line of its own.
+            if os.fstat(fd).st_size > 0 and os.pread(fd, 1, os.fstat(fd).st_size - 1) != b"\n":
+                line = "\n" + line
             view = memoryview(line.encode("utf-8"))
             while view:
                 view = view[os.write(fd, view) :]

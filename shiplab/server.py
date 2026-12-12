@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-only
 """The HTTP API, on the loopback interface only.
 
 POST /jobs        {"kind": ..., ...}  -> 202 {"ok": true, "id"}
@@ -25,6 +26,7 @@ from .paid import Gate
 log = logging.getLogger("shiplab")
 DEFAULT_PORT = 8790
 JOB_PATH = re.compile(r"^/jobs/([A-Za-z0-9_-]{1,64})$")
+READ_TIMEOUT = 30.0  # seconds a request may take to arrive
 BLENDER_ENV = "SHIPLAB_BLENDER"
 
 
@@ -46,6 +48,18 @@ def health(jobs: Jobs) -> dict:
 class Handler(BaseHTTPRequestHandler):
     server_version = "shiplab"
     jobs: Jobs  # set on the subclass make_server builds
+    timeout = READ_TIMEOUT  # StreamRequestHandler puts it on the socket: a client that stops sending is dropped
+
+    def _allowed(self) -> bool:
+        """Only the site service, on this machine, by address. A browser on this machine (or a page that
+        rebinds its own name to 127.0.0.1) sends an Origin, or a Host that isn't ours: both are refused."""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        if self.headers.get("Origin") is not None or (self.headers.get("Host") or "").lower() not in hosts:
+            self.close_connection = True
+            self._reply(403, {"ok": False, "message": "Forbidden."})
+            return False
+        return True
 
     def _reply(self, status: int, payload: dict) -> None:
         data = json.dumps(payload).encode("utf-8")
@@ -60,6 +74,8 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(404, {"ok": False, "message": message})
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._allowed():
+            return
         if self.path == "/health":
             self._reply(200, health(self.jobs))
             return
@@ -74,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(200, {"ok": True, **view})
 
     def do_POST(self) -> None:  # noqa: N802
+        if not self._allowed():
+            return
         if self.path != "/jobs":
             self._not_found()
             return
@@ -109,7 +127,9 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-def make_server(host: str = "127.0.0.1", port: int = DEFAULT_PORT, jobs: Jobs | None = None) -> ThreadingHTTPServer:
+def make_server(
+    host: str = "127.0.0.1", port: int = DEFAULT_PORT, jobs: Jobs | None = None, read_timeout: float = READ_TIMEOUT
+) -> ThreadingHTTPServer:
     """The server, bound but not yet serving. Refuses any address that isn't loopback."""
     try:
         loopback = ipaddress.ip_address(host).is_loopback
@@ -119,7 +139,7 @@ def make_server(host: str = "127.0.0.1", port: int = DEFAULT_PORT, jobs: Jobs | 
         raise ValueError("The worker listens on the loopback interface only (127.0.0.1 or ::1).")
     if jobs is None:
         jobs = Jobs(kind_modules.load(), Gate())
-    handler = type("BoundHandler", (Handler,), {"jobs": jobs})
+    handler = type("BoundHandler", (Handler,), {"jobs": jobs, "timeout": read_timeout})
     server_class = ThreadingHTTPServer
     if ":" in host:
         import socket

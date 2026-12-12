@@ -1,6 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
 import http.client
 import json
 import os
+import socket
 import tempfile
 import threading
 import time
@@ -19,7 +21,7 @@ class ServerTest(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         gate = Gate(env=environment, ledger_path=os.path.join(self.dir.name, "ledger.jsonl"), gap=0)
         self.jobs = Jobs({"probe": probe_kind()}, gate)
-        self.server = make_server("127.0.0.1", 0, self.jobs)
+        self.server = make_server("127.0.0.1", 0, self.jobs, read_timeout=0.3)
         thread = threading.Thread(target=self.server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
 
@@ -105,6 +107,39 @@ class ServerTest(unittest.TestCase):
         raw = json.dumps({"kind": "nothing", "pad": padding}).encode()
         self.assertEqual(len(raw), limits.MAX_BODY)
         self.assertEqual(self.ask("POST", "/jobs", raw=raw)[0], 501)
+
+    def test_a_foreign_host_or_any_origin_is_403(self):
+        self.start(env())
+        port = self.server.server_address[1]
+        for headers in [
+            {"Host": f"evil.example:{port}"},
+            {"Host": "127.0.0.1"},
+            {"Host": f"127.0.0.1:{port + 1}"},
+            {"Host": f"127.0.0.1:{port}", "Origin": "http://127.0.0.1"},
+            {"Host": f"localhost:{port}", "Origin": "null"},
+        ]:
+            with self.subTest(headers=headers):
+                for method, path, body in [("POST", "/jobs", {"kind": "probe"}), ("GET", "/health", None)]:
+                    status, answer = self.ask(method, path, body, headers=headers)
+                    self.assertEqual(status, 403)
+        self.assertEqual(self.jobs._jobs, {}, "no job was started")
+        self.assertEqual(self.ask("GET", "/health", headers={"Host": f"localhost:{port}"})[0], 200)
+        self.assertEqual(self.ask("GET", "/health", headers={"Host": f"LOCALHOST:{port}"})[0], 200)
+
+    def test_a_missing_host_is_403(self):
+        self.start(env())
+        with socket.create_connection(self.server.server_address, timeout=5) as s:
+            s.sendall(b"GET /health HTTP/1.0\r\n\r\n")
+            self.assertIn(b" 403 ", s.recv(1024).split(b"\r\n")[0] + b" ")
+
+    def test_a_client_that_stops_sending_is_dropped(self):
+        self.start(env())
+        with socket.create_connection(self.server.server_address, timeout=5) as s:
+            s.sendall(b"POST /jobs HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100\r\n\r\n{")
+            started = time.monotonic()
+            while s.recv(1024):
+                pass
+            self.assertLess(time.monotonic() - started, 3, "closed after the read timeout")
 
     def test_listens_on_loopback_only(self):
         for host in ["0.0.0.0", "::", "192.0.2.1", "example.com"]:
