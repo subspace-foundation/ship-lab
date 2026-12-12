@@ -126,6 +126,10 @@ class ServerTest(unittest.TestCase):
         for path in ("/jobs?kind=big&kind=big", "/jobs?other=1", "/jobs?kind=big&x"):
             status, _ = self.ask("POST", path, {"kind": "big", "pad": ""})
             self.assertEqual(status, 400, path)
+        status, body = self.ask("POST", "/jobs?kind=%62ig", {"kind": "big", "pad": pad})
+        self.assertEqual(status, 202, "a percent-encoded kind is the same kind")
+        status, _ = self.ask("POST", "/jobs?kind=%62ig", {"kind": "probe", "pad": ""})
+        self.assertEqual(status, 400)
         status, _ = self.ask("POST", "/jobs?kind=big", {"kind": "big", "pad": "small"})
         self.assertEqual(status, 202, "a small request may name its kind too")
 

@@ -67,11 +67,18 @@ Point the site service at `http://127.0.0.1:8790`.
 The worker answers on loopback only and should be reachable from nothing else: keep the port closed in
 the firewall, and let only the site service on the same machine call it.
 
-A render needs no network at all, and Blender runs the kit's script on a model someone uploaded, so the
-sample unit allows only loopback (`IPAddressDeny=any`, `IPAddressAllow=localhost`). Blender and anything
-it starts are in the service, so they get no network either. Paid kinds call PixelLab and Tripo over
-HTTPS. On a worker with a provider key set, remove those two lines, or run a second, render-only worker
-with them and its own state folder.
+Blender renders a model someone uploaded. What keeps that render from fetching anything is the worker's
+model check and Blender's defaults:
+- a glTF may name its buffers and images only as `data:` uris, so everything is inside the file;
+- an OBJ's `mtllib` line is stripped, so it names no other file;
+- Blender starts with factory settings and with scripts in files turned off (`--factory-startup
+  --disable-autoexec`), and runs only the kit's script.
+
+The sample unit adds a second layer behind those: it allows only loopback (`IPAddressDeny=any`,
+`IPAddressAllow=localhost`), so Blender and anything it starts get no network even if something got
+past the check. Paid kinds call PixelLab and Tripo over HTTPS. On a worker with a provider key set,
+either remove those two lines, which leaves the model check and Blender's defaults as the only guard, or
+keep them on a second, render-only worker with its own state folder.
 
 ### Render folders
 

@@ -42,9 +42,11 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-# No network but loopback: a render needs none, and Blender runs the kit on models from outside. Paid
-# kinds (PixelLab, Tripo) reach their providers over HTTPS: on a worker with a key set, remove these two
-# lines (see RUNBOOK.md, "The network").
+# No network but loopback, as a second layer. What keeps a render from fetching anything is the model
+# check (glTF uris must be data:, an OBJ's mtllib is stripped) and Blender's defaults (factory startup,
+# autoexec off); these lines catch what gets past them. Paid kinds (PixelLab, Tripo) reach their
+# providers over HTTPS: on a worker with a key set, removing these lines drops this layer only (see
+# RUNBOOK.md, "The network").
 IPAddressDeny=any
 IPAddressAllow=localhost
 SystemCallArchitectures=native
