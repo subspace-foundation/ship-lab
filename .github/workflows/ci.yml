@@ -1,0 +1,35 @@
+name: CI
+on:
+  push:
+    # Task branches too: pull_request events from some accounts start no runs,
+    # and the required `ci` check is per commit, so a push run satisfies it.
+    branches: [main, "t/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # The ruleset on main requires a check named exactly `ci`.
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Ruff
+        run: |
+          python -m pip install --disable-pip-version-check ruff==0.17.7
+          ruff check .
+          ruff format --check .
+      # The tests run with an empty environment (env -i) in a network namespace of their own, which has
+      # only the loopback interface: the fake provider is reachable, nothing else is.
+      - name: Unit tests (env -i, no network)
+        run: |
+          sudo unshare --net -- sh -c '
+            ip link set lo up &&
+            exec setpriv --reuid="$1" --regid="$2" --init-groups -- \
+              env -i PATH=/usr/bin:/bin HOME="$3" "$4" -m unittest discover -s tests -t . -v
+          ' sh "$(id -u)" "$(id -g)" "$HOME" "$(command -v python)"
