@@ -5,6 +5,7 @@ import json
 import os
 import re
 import struct
+import subprocess
 import tempfile
 import time
 import unittest
@@ -204,6 +205,49 @@ class FakeBlenderTest(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(os.listdir(self.work), [])
 
+    def test_blender_is_killed_whatever_stops_the_wait(self):
+        real = subprocess.Popen.communicate
+        seen = {}
+
+        def interrupted(proc, *args, timeout=None, **kw):
+            if timeout is not None:
+                seen["proc"] = proc
+                raise KeyboardInterrupt
+            return real(proc, *args, **kw)
+
+        with mock.patch.object(subprocess.Popen, "communicate", interrupted), self.assertRaises(KeyboardInterrupt):
+            self.run_render(request(), "sleep", timeout=30)
+        self.assertIsNotNone(seen["proc"].returncode, "Blender was killed and reaped")
+        self.assertEqual(os.listdir(self.work), [])
+
+    def test_the_render_folder_is_in_the_state_folder(self):
+        state = os.path.join(self.dir.name, "state")
+        self.assertEqual(render.work_dir({"SHIPLAB_STATE_DIR": state}), os.path.join(state, "render"))
+        with mock.patch.dict(os.environ, {"SHIPLAB_STATE_DIR": state, "FAKE_BLENDER_MODE": "ok"}):
+            render.render(request(), blender=self.blender)
+        self.assertEqual(os.listdir(os.path.join(state, "render")), [])
+        self.assertEqual(os.stat(os.path.join(state, "render")).st_mode & 0o777, 0o700)
+
+    def test_startup_sweeps_what_a_killed_worker_left(self):
+        for name in ("render-abc", "render-def"):
+            os.makedirs(os.path.join(self.work, name, "out"))
+        os.mkdir(os.path.join(self.work, "keep-me"))
+        with open(os.path.join(self.work, "render-file"), "w"):
+            pass
+        os.symlink(self.dir.name, os.path.join(self.work, "render-link"))
+        with self.assertLogs("shiplab.render", "INFO"):
+            self.assertEqual(render.sweep(self.work), 2)
+        self.assertEqual(sorted(os.listdir(self.work)), ["keep-me", "render-file", "render-link"])
+        self.assertEqual(render.sweep(os.path.join(self.dir.name, "none")), 0)
+
+    def test_the_worker_sweeps_at_startup(self):
+        os.makedirs(os.path.join(self.dir.name, "state", "render", "render-old"))
+        jobs = Jobs(kinds.load(), Gate(env={}), submit=lambda fn, *a: None)
+        with mock.patch.dict(os.environ, {"SHIPLAB_STATE_DIR": os.path.join(self.dir.name, "state")}):
+            with self.assertLogs("shiplab.render", "INFO"):
+                jobs.startup()
+        self.assertEqual(os.listdir(os.path.join(self.dir.name, "state", "render")), [])
+
     def test_a_sheet_of_the_wrong_size(self):
         with self.assertRaises(Refused) as caught:
             self.run_render(request(), "small")
@@ -231,7 +275,9 @@ class FakeBlenderTest(unittest.TestCase):
 
     def test_a_large_body_is_only_for_kinds_that_take_one(self):
         jobs = Jobs(kinds.load(), Gate(env={}), submit=lambda fn, *a: None)
-        self.assertEqual(jobs.max_body, kinds.load()["render"].max_body)
+        self.assertEqual(jobs.max_body("render"), kinds.load()["render"].max_body)
+        self.assertEqual(jobs.max_body(), 3 * 1024 * 1024, "a request that names no kind")
+        self.assertEqual(jobs.max_body("nothing"), 3 * 1024 * 1024)
         from shiplab.kinds import Kind
 
         jobs.kinds["small"] = Kind("small", lambda b, c: {})
@@ -239,5 +285,5 @@ class FakeBlenderTest(unittest.TestCase):
             jobs.start({"kind": "small"}, size=4 * 1024 * 1024)
         self.assertEqual(caught.exception.status, 413)
         with self.assertRaises(Refused) as caught:
-            jobs.start(request(), size=jobs.max_body + 1)
+            jobs.start(request(), size=jobs.max_body("render") + 1)
         self.assertEqual(caught.exception.status, 413)

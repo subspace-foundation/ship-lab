@@ -18,9 +18,11 @@ import os
 import re
 import socket
 import threading
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import kinds as kind_modules
+from . import limits
 from .errors import Refused
 from .jobs import Jobs
 from .paid import Gate
@@ -115,9 +117,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         if not self._allowed():
             return
-        if self.path != "/jobs":
+        # The kind may be named in the address (`/jobs?kind=render`), so a kind that takes large requests
+        # gets its own limit before the body is read; every other request is held to 3 MB.
+        path, _, query = self.path.partition("?")
+        if path != "/jobs":
             self._not_found()
             return
+        asked = urllib.parse.parse_qs(query, keep_blank_values=True)
+        if set(asked) - {"kind"} or len(asked.get("kind", [])) > 1:
+            self.close_connection = True  # the body is left unread
+            self._reply(400, {"ok": False, "message": "The address may only name the kind: /jobs?kind=..."})
+            return
+        named = asked.get("kind", [None])[0]
         try:
             length = int(self.headers.get("Content-Length") or "")
         except ValueError:
@@ -125,7 +136,7 @@ class Handler(BaseHTTPRequestHandler):
         if length < 0:
             self._reply(411, {"ok": False, "message": "Send the request's length."})
             return
-        if length > self.jobs.max_body:
+        if length > self.jobs.max_body(named):
             self.close_connection = True
             self._reply(413, {"ok": False, "message": "Request too large."})
             return
@@ -139,6 +150,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except ValueError:
             self._reply(400, {"ok": False, "message": "Send a JSON object."})
+            return
+        if named is not None and body.get("kind") != named:
+            self._reply(400, {"ok": False, "message": "The address and the request name different kinds."})
+            return
+        if named is None and length > limits.MAX_BODY:
+            self._reply(413, {"ok": False, "message": "Request too large."})
             return
         try:
             job_id = self.jobs.start(body, size=length)
@@ -186,6 +203,7 @@ def main(argv: list[str] | None = None) -> None:
     except ValueError as exc:
         parser.error(str(exc))
     jobs = server.RequestHandlerClass.jobs
+    jobs.startup()
     status = health(jobs)
     log.info(
         "listening on %s:%d; kinds: %s; paid: pixellab %s, tripo %s",

@@ -96,6 +96,43 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.ask("GET", "/jobs/../health")[0], 404)
         self.assertEqual(self.ask("GET", "/")[0], 404)
 
+    def big(self, max_body=8 * 1024 * 1024):
+        from shiplab.kinds import Kind
+
+        self.jobs.kinds["big"] = Kind("big", lambda body, ctx: {"size": len(body["pad"])}, max_body=max_body)
+        return "x" * (4 * 1024 * 1024)
+
+    def test_a_large_request_names_its_kind_in_the_address(self):
+        self.start(env())
+        pad = self.big()
+        status, body = self.ask("POST", "/jobs?kind=big", {"kind": "big", "pad": pad})
+        self.assertEqual(status, 202, body)
+        self.assertEqual(self.wait_for(body["id"])["result"], {"size": len(pad)})
+
+    def test_a_large_request_that_names_no_kind_is_refused_before_it_is_read(self):
+        self.start(env())
+        self.big()
+        length = str(4 * 1024 * 1024 + 100)
+        status, body = self.ask("POST", "/jobs", raw=b"", headers={"Content-Length": length})
+        self.assertEqual(status, 413)
+        status, body = self.ask("POST", "/jobs?kind=probe", raw=b"", headers={"Content-Length": length})
+        self.assertEqual(status, 413, "the named kind's own limit")
+
+    def test_the_address_and_body_must_agree(self):
+        self.start(env())
+        pad = self.big()
+        status, body = self.ask("POST", "/jobs?kind=big", {"kind": "probe", "pad": pad})
+        self.assertEqual((status, body["message"]), (400, "The address and the request name different kinds."))
+        for path in ("/jobs?kind=big&kind=big", "/jobs?other=1", "/jobs?kind=big&x"):
+            status, _ = self.ask("POST", path, {"kind": "big", "pad": ""})
+            self.assertEqual(status, 400, path)
+        status, body = self.ask("POST", "/jobs?kind=%62ig", {"kind": "big", "pad": pad})
+        self.assertEqual(status, 202, "a percent-encoded kind is the same kind")
+        status, _ = self.ask("POST", "/jobs?kind=%62ig", {"kind": "probe", "pad": ""})
+        self.assertEqual(status, 400)
+        status, _ = self.ask("POST", "/jobs?kind=big", {"kind": "big", "pad": "small"})
+        self.assertEqual(status, 202, "a small request may name its kind too")
+
     def test_a_body_over_the_limit_is_413(self):
         self.start(env())
         status, body = self.ask("POST", "/jobs", raw=b"", headers={"Content-Length": str(limits.MAX_BODY + 1)})

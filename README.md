@@ -38,13 +38,15 @@ Every answer is JSON with `ok`. A refusal also carries `message`, written for th
 
 | Request | Answer |
 |---|---|
-| `POST /jobs` `{"kind": ..., ...}` | `202 {"ok": true, "id"}` |
+| `POST /jobs[?kind=]` `{"kind": ..., ...}` | `202 {"ok": true, "id"}` |
 | `GET /jobs/{id}` | `200 {"ok": true, "id", "kind", "state", "result"?, "message"?, "status"?, "batch"?, "ready"?}` |
 | `GET /health` | `200 {"ok": true, "kinds": [...], "providers": {"pixellab", "tripo", "blender": bool}}` |
 
 - **`POST /jobs`** queues a job. It answers at once:
-  - `400` for a bad request;
-  - `413` for a body over its kind's limit: 3 MB, or 28 MB for `render` (a 20 MB model as base64);
+  - `400` for a bad request, or when `?kind=` and the body's `kind` differ;
+  - `413` for a body over its kind's limit: 3 MB, or 28 MB for `render` (a 20 MB model as base64). A body
+    over 3 MB must name its kind in the address (`POST /jobs?kind=render`): the worker takes the limit
+    from there before it reads the body, so a request that names no kind is refused at 3 MB unread;
   - `501` for a kind this worker doesn't make;
   - `503` when it's busy.
   A description (`prompt`) is checked here for every kind: at most 500 characters, plain text.
@@ -76,6 +78,8 @@ worker is ported from:
 | `tripo` | a 3D ship from a prompt, rendered by Blender | Tripo (a re-render is free) |
 
 ## render
+
+Send it to `POST /jobs?kind=render`, since a model can be over 3 MB.
 
 ```json
 {"kind": "render", "format": "glb", "model": "<base64, at most 20 MB>",
