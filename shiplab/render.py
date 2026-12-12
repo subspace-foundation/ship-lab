@@ -36,7 +36,7 @@ BLENDER_ENV = "SHIPLAB_BLENDER"
 # Time allowed: RENDER_SECONDS for one sheet (40 frames), and SECONDS_PER_SHEET more for each further sheet's
 # worth of frames (a roll sheet is 10 sheets' worth; each team colour repeats it all). MAX_SHEETS caps one job.
 RENDER_SECONDS = 180
-SECONDS_PER_SHEET = 60
+SECONDS_PER_SHEET = 90  # a GitHub runner (4 vCPU) took 595 s for a roll sheet, 11 sheets' worth
 MAX_SHEETS = 22
 MAX_MODEL = 20 * 1024 * 1024
 FORMATS = ("glb", "gltf", "obj")

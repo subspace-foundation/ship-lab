@@ -118,9 +118,9 @@ class OptionsTest(unittest.TestCase):
 
     def test_the_time_limit_grows_with_the_frames(self):
         self.assertEqual(render.time_limit([], False), 180)
-        self.assertEqual(render.time_limit(["red"], False), 240)
-        self.assertEqual(render.time_limit([], True), 780)
-        self.assertEqual(render.time_limit(["red"], True), 180 + 60 * 21)
+        self.assertEqual(render.time_limit(["red"], False), 270)
+        self.assertEqual(render.time_limit([], True), 1080)
+        self.assertEqual(render.time_limit(["red"], True), 180 + 90 * 21)
         render.kit_args(request(roll=True, tints={"red": "#e04040"}))
         render.kit_args(request(tints={f"t{i}": "#e04040" for i in range(4)}))
         with self.assertRaises(Refused):

@@ -109,7 +109,7 @@ Blender runs:
 - in a folder of its own that is removed afterwards;
 - with no keys in its environment;
 - one render at a time;
-- with a time limit: 180 s for one sheet, plus 60 s for each further sheet's worth of frames (a roll sheet
+- with a time limit: 180 s for one sheet, plus 90 s for each further sheet's worth of frames (a roll sheet
   counts as ten). A job may ask for at most 22 sheets' worth: with a roll sheet, at most one team colour.
 
 Rendering again (other options, or after a failure) is another free job. The site keeps the model.
